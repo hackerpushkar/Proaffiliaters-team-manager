@@ -60,12 +60,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   taskToEdit,
   defaultProjectId,
 }) => {
-  const { projects, teamMembers, addTask, updateTask, selectedProjectId, currentUser } =
+  const { projects, subProjects, teamMembers, addTask, updateTask, selectedProjectId, selectedSubProjectId, currentUser } =
     useTaskStore();
 
   const [projectId, setProjectId] = useState<string>(
     defaultProjectId || selectedProjectId || projects[0]?.id || ""
   );
+  const [subProjectId, setSubProjectId] = useState<string>(selectedSubProjectId || "");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("P1");
@@ -175,6 +176,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   useEffect(() => {
     if (taskToEdit) {
       setProjectId(taskToEdit.projectId);
+      setSubProjectId(taskToEdit.subProjectId || "");
       setName(taskToEdit.name);
       setDescription(taskToEdit.description || "");
       setPriority(taskToEdit.priority || "P1");
@@ -190,6 +192,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setSubtasks(taskToEdit.subtasks || []);
     } else {
       setProjectId(defaultProjectId || selectedProjectId || projects[0]?.id || "");
+      setSubProjectId(selectedSubProjectId || "");
       setName("");
       setDescription("");
       setPriority("P1");
@@ -201,7 +204,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
     setNewSubtaskTitle("");
     setTagInput("");
-  }, [taskToEdit, isOpen, defaultProjectId, selectedProjectId, projects, teamMembers, currentUser]);
+  }, [taskToEdit, isOpen, defaultProjectId, selectedProjectId, selectedSubProjectId, projects, teamMembers, currentUser]);
 
   // Close on Escape key press
   useEffect(() => {
@@ -292,6 +295,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     if (taskToEdit) {
       updateTask(taskToEdit.id, {
         projectId,
+        subProjectId: subProjectId || "",
         name: name.trim(),
         description: description.trim(),
         priority,
@@ -305,6 +309,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     } else {
       addTask({
         projectId,
+        subProjectId: subProjectId || undefined,
         name: name.trim(),
         description: description.trim(),
         priority,
@@ -321,6 +326,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   };
 
   const selectedProject = projects.find((p) => p.id === projectId);
+  const availableSubProjects = subProjects.filter((sp) => sp.projectId === projectId);
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
@@ -386,7 +392,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               <div className="relative">
                 <select
                   value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
+                  onChange={(e) => {
+                    setProjectId(e.target.value);
+                    setSubProjectId("");
+                  }}
                   className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-muted/50 hover:bg-muted/70 focus:bg-card border border-border text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all shadow-xs appearance-none cursor-pointer"
                   required
                 >
@@ -410,6 +419,27 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Optional Sub-Project Selector */}
+          {availableSubProjects.length > 0 && (
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1.5">
+                Sub-Project (Optional)
+              </label>
+              <select
+                value={subProjectId}
+                onChange={(e) => setSubProjectId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-muted/50 hover:bg-muted/70 focus:bg-card border border-border text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all shadow-xs cursor-pointer"
+              >
+                <option value="">None — Direct Project Task</option>
+                {availableSubProjects.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Task Name Title */}
           <div>

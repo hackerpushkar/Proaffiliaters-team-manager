@@ -20,6 +20,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ProjectModel } from "@/models/Project";
+import { SubProjectModel } from "@/models/SubProject";
 import { TaskModel } from "@/models/Task";
 
 export const dynamic = "force-dynamic";
@@ -130,6 +131,7 @@ export async function DELETE(req: Request) {
 
     await connectToDatabase();
     await ProjectModel.findOneAndDelete({ id });
+    await SubProjectModel.deleteMany({ projectId: id });
     await TaskModel.deleteMany({ projectId: id });
 
     return NextResponse.json({

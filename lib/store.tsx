@@ -31,6 +31,7 @@ import {
   FeaturePoint,
   FeatureDocument,
   OngoingProject,
+  SubProject,
   ProjectStatus,
   ProjectTask,
   SubtaskItem,
@@ -90,10 +91,13 @@ interface TaskStoreContextType {
   setSearchQuery: (q: string) => void;
   selectedProjectId: string | null;
   setSelectedProjectId: (id: string | null) => void;
+  selectedSubProjectId: string | null;
+  setSelectedSubProjectId: (id: string | null) => void;
 
   // Data Collections
   features: UpcomingFeature[];
   projects: OngoingProject[];
+  subProjects: SubProject[];
   tasks: ProjectTask[];
   fixes: FixUpdate[];
   teamMembers: TeamMember[];
@@ -118,6 +122,11 @@ interface TaskStoreContextType {
   updateProject: (id: string, updates: Partial<OngoingProject>) => void;
   deleteProject: (id: string) => void;
   reorderProjects: (draggedId: string, targetId: string, position?: "before" | "after") => void;
+
+  // Sub-Projects Actions
+  addSubProject: (subProject: Omit<SubProject, "id" | "createdAt">) => SubProject;
+  updateSubProject: (id: string, updates: Partial<SubProject>) => void;
+  deleteSubProject: (id: string) => void;
 
   // Tasks Actions
   addTask: (task: Omit<ProjectTask, "id" | "createdAt" | "priorityRank">) => void;
@@ -188,18 +197,19 @@ interface DeletedIdsMap {
   features: string[];
   fixes: string[];
   projects: string[];
+  subProjects?: string[];
   tasks: string[];
   contentItems: string[];
   ideas: string[];
 }
 
 function getDeletedIds(): DeletedIdsMap {
-  if (typeof window === "undefined") return { features: [], fixes: [], projects: [], tasks: [], contentItems: [], ideas: [] };
+  if (typeof window === "undefined") return { features: [], fixes: [], projects: [], subProjects: [], tasks: [], contentItems: [], ideas: [] };
   try {
     const raw = localStorage.getItem(DELETED_IDS_KEY);
-    return raw ? JSON.parse(raw) : { features: [], fixes: [], projects: [], tasks: [], contentItems: [], ideas: [] };
+    return raw ? JSON.parse(raw) : { features: [], fixes: [], projects: [], subProjects: [], tasks: [], contentItems: [], ideas: [] };
   } catch {
-    return { features: [], fixes: [], projects: [], tasks: [], contentItems: [], ideas: [] };
+    return { features: [], fixes: [], projects: [], subProjects: [], tasks: [], contentItems: [], ideas: [] };
   }
 }
 
@@ -258,7 +268,13 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
   // Navigation State
   const [activeTab, setActiveTab] = useState<ActiveTab>("projects");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, _setSelectedProjectId] = useState<string | null>(null);
+  const [selectedSubProjectId, setSelectedSubProjectId] = useState<string | null>(null);
+
+  const setSelectedProjectId = (id: string | null) => {
+    _setSelectedProjectId(id);
+    setSelectedSubProjectId(null);
+  };
 
   // Core Collections - lazy initialized directly from localStorage if user data exists
   const [features, setFeatures] = useState<UpcomingFeature[]>(() => {
@@ -270,6 +286,12 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<OngoingProject[]>(() => {
     const d = getStoredData();
     return d && Array.isArray(d.projects) ? d.projects : initialProjects;
+  });
+  const [subProjects, setSubProjects] = useState<SubProject[]>(() => {
+    const d = getStoredData();
+    const deleted = new Set(getDeletedIds().subProjects || []);
+    const rawList = d && Array.isArray(d.subProjects) ? d.subProjects : [];
+    return rawList.filter((sp: SubProject) => !deleted.has(sp.id));
   });
   const [tasks, setTasks] = useState<ProjectTask[]>(() => {
     const d = getStoredData();
@@ -320,6 +342,10 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
             setFeatures(localData.features.filter((f: any) => !deleted.has(f.id)));
           }
           if (localData.projects && Array.isArray(localData.projects)) setProjects(localData.projects);
+          if (localData.subProjects && Array.isArray(localData.subProjects)) {
+            const deletedSubs = new Set(getDeletedIds().subProjects || []);
+            setSubProjects(localData.subProjects.filter((sp: any) => !deletedSubs.has(sp.id)));
+          }
           if (localData.tasks && Array.isArray(localData.tasks)) setTasks(localData.tasks);
           if (localData.fixes && Array.isArray(localData.fixes)) setFixes(localData.fixes);
           if (localData.teamMembers && Array.isArray(localData.teamMembers)) setTeamMembers(localData.teamMembers);
@@ -413,6 +439,47 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ projects: localData.projects }),
                 }).catch(() => {});
+              }
+            }
+
+            // Reconcile Sub-Projects:
+            if (Array.isArray(db.subProjects)) {
+              const deletedSubs = new Set(getDeletedIds().subProjects || []);
+              const zombies = db.subProjects.filter((sp: any) => deletedSubs.has(sp.id));
+              if (zombies.length > 0) {
+                zombies.forEach((zsp: any) => {
+                  fetch(`/api/subprojects?id=${encodeURIComponent(zsp.id)}`, { method: "DELETE" }).catch(() => {});
+                });
+              }
+              const cleanDbSubs = db.subProjects.filter((sp: any) => !deletedSubs.has(sp.id));
+              if (cleanDbSubs.length > 0) {
+                if (localData?.subProjects && Array.isArray(localData.subProjects)) {
+                  const dbIds = new Set(cleanDbSubs.map((sp: any) => sp.id));
+                  const unsynced = localData.subProjects.filter((sp: any) => !dbIds.has(sp.id) && !deletedSubs.has(sp.id));
+                  if (unsynced.length > 0) {
+                    unsynced.forEach((sp: any) => {
+                      fetch("/api/subprojects", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(sp),
+                      }).catch(() => {});
+                    });
+                    setSubProjects([...unsynced, ...cleanDbSubs]);
+                  } else {
+                    setSubProjects(cleanDbSubs);
+                  }
+                } else {
+                  setSubProjects(cleanDbSubs);
+                }
+              } else if (localData?.subProjects && localData.subProjects.length > 0) {
+                const unsyncedLocal = localData.subProjects.filter((sp: any) => !deletedSubs.has(sp.id));
+                if (unsyncedLocal.length > 0) {
+                  fetch("/api/sync", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ subProjects: unsyncedLocal }),
+                  }).catch(() => {});
+                }
               }
             }
 
@@ -527,6 +594,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       const payload = {
         features,
         projects,
+        subProjects,
         tasks,
         fixes,
         teamMembers,
@@ -539,7 +607,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       console.error("Failed to persist data to localStorage:", e);
     }
-  }, [features, projects, tasks, fixes, teamMembers, invitations, contentItems, ideas, isLoaded]);
+  }, [features, projects, subProjects, tasks, fixes, teamMembers, invitations, contentItems, ideas, isLoaded]);
 
   // AUTHENTICATION ACTIONS
   const login = async (email: string, password: string): Promise<{ success: boolean; message?: string }> => {
@@ -1141,12 +1209,61 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
   const deleteProject = (id: string) => {
     setProjects((prev) => prev.filter((p) => p.id !== id));
+    setSubProjects((prev) => {
+      prev.filter((sp) => sp.projectId === id).forEach((sp) => markIdDeleted("subProjects", sp.id));
+      return prev.filter((sp) => sp.projectId !== id);
+    });
     setTasks((prev) => prev.filter((t) => t.projectId !== id));
     if (selectedProjectId === id) {
       setSelectedProjectId(null);
     }
 
     fetch(`/api/projects?id=${id}`, { method: "DELETE" }).catch(() => {});
+  };
+
+  // SUB-PROJECT ACTIONS
+  const addSubProject = (subProj: Omit<SubProject, "id" | "createdAt">): SubProject => {
+    const existingForProj = subProjects.filter((sp) => sp.projectId === subProj.projectId);
+    const newSubProject: SubProject = {
+      ...subProj,
+      id: `subproj-${Date.now().toString(36)}`,
+      order: existingForProj.length + 1,
+      createdAt: new Date().toISOString().split("T")[0],
+    };
+
+    setSubProjects((prev) => [...prev, newSubProject]);
+
+    fetch("/api/subprojects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newSubProject),
+    }).catch(() => {});
+
+    return newSubProject;
+  };
+
+  const updateSubProject = (id: string, updates: Partial<SubProject>) => {
+    const updatedAt = new Date().toISOString().split("T")[0];
+    setSubProjects((prev) =>
+      prev.map((sp) => (sp.id === id ? { ...sp, ...updates, updatedAt } : sp))
+    );
+
+    fetch("/api/subprojects", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...updates, updatedAt }),
+    }).catch(() => {});
+  };
+
+  const deleteSubProject = (id: string) => {
+    markIdDeleted("subProjects", id);
+    setSubProjects((prev) => prev.filter((sp) => sp.id !== id));
+    setTasks((prev) => prev.filter((t) => t.subProjectId !== id));
+    if (selectedSubProjectId === id) {
+      setSelectedSubProjectId(null);
+    }
+
+    fetch(`/api/subprojects?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
   };
 
   const reorderProjects = (draggedId: string, targetId: string, position: "before" | "after" = "before") => {
@@ -1818,8 +1935,11 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         setSearchQuery,
         selectedProjectId,
         setSelectedProjectId,
+        selectedSubProjectId,
+        setSelectedSubProjectId,
         features,
         projects,
+        subProjects,
         tasks,
         fixes,
         teamMembers,
@@ -1840,6 +1960,9 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         updateProject,
         deleteProject,
         reorderProjects,
+        addSubProject,
+        updateSubProject,
+        deleteSubProject,
         addTask,
         updateTask,
         deleteTask,

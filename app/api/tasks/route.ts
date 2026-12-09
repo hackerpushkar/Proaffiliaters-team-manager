@@ -68,6 +68,7 @@ export async function POST(req: Request) {
     const newTask = await TaskModel.create({
       id: taskId,
       projectId,
+      subProjectId: body.subProjectId || "",
       isPersonal: Boolean(body.isPersonal),
       name: body.name,
       description: body.description || "",

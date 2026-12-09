@@ -16,6 +16,7 @@ import mongoose, { Schema, Document, Model } from "mongoose";
 export interface ITaskDocument extends Document {
   id: string;
   projectId: string;
+  subProjectId?: string;
   isPersonal?: boolean;
   name: string;
   description: string;
@@ -48,6 +49,7 @@ const TaskSchema = new Schema<ITaskDocument>(
   {
     id: { type: String, required: true, unique: true, index: true },
     projectId: { type: String, default: "personal", index: true },
+    subProjectId: { type: String, default: "", index: true },
     isPersonal: { type: Boolean, default: false, index: true },
     name: { type: String, required: true },
     description: { type: String, default: "" },

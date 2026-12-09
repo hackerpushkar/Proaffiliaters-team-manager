@@ -69,6 +69,7 @@ Team And Task Manager/
 │   ├── TaskSlideOverDrawer.tsx    # Right-side sliding drawer for instant task inspection
 │   ├── TaskModal.tsx              # Create/Edit Minor Task drawer with priority & subtasks
 │   ├── ProjectModal.tsx           # Create/Edit Major Project drawer
+│   ├── SubProjectModal.tsx        # Create/Edit Sub-Project drawer inside a Project
 │   ├── FeatureModal.tsx           # Create/Edit Feature drawer
 │   ├── FixModal.tsx               # Create/Edit Fix & Update drawer
 │   ├── ContentModal.tsx           # Create/Edit Organic Video & Paid Ad creative drawer
@@ -119,6 +120,10 @@ Team And Task Manager/
   1. **Hierarchy Tree View**: Linear-style compact task list with 9-dot drag handles (`Grip`) for fluid vertical drag-and-drop priority rank repositioning, priority rank reordering buttons (▲/▼), P0-P3 badges, and expandable checklist drawers.
   2. **Kanban Board View**: 5-column agile workflow (`Backlog`, `To Do`, `In Progress`, `Review`, `Done`) with 1-click status changers and click-to-slide task inspection.
   3. **Table Grid View**: Enterprise spreadsheet matrix for high-speed triage, sorting, and scanning.
+- **Sub-Projects Organization (`SubProject` & Tier 3 Sub-Project Workspace)**:
+  - Each Ongoing Project header includes a **`+ Sub-Project`** button positioned to the right of **`Share`**, opening the right-side `SubProjectModal.tsx` drawer.
+  - Projects support **both** nested Sub-Projects (clickable cards showing task count & progress bar that open a dedicated Sub-Project workspace with breadcrumb `Ongoing Projects / Project / Sub-Project`) and **direct tasks** at the project level (`subProjectId` omitted).
+  - Parent Project progress and sidebar task counts aggregate both direct tasks and Sub-Project tasks.
 - **Unified Right-Side Slide-Over Drawer System**:
   - Eliminates all center pop-up modals across the entire application in favor of smooth, right-side sliding windows (`animate-slideInRight`) with dimmed backdrop blur (`backdrop-blur-xs`), sticky action footers, and top brand gradient lines.
   - **Task Slide-Over Drawer (`TaskSlideOverDrawer.tsx` & `TaskModal.tsx`)**: Clicking any task slides open the peek drawer for live inspection, while clicking `+ Add Task` or "Open full editor" glides open the comprehensive right-side editor with P0-P3 segmented pills, status lifecycle switchers, avatar picker, quick due-date presets (`+3d`, `+1w`, `+2w`), tag chips, and live subtask checklist meters.
@@ -240,8 +245,9 @@ Team And Task Manager/
 - **Dual-Layer Full Function Database Architecture**:
   1. **MongoDB Master Engine**: Enterprise database integration (`lib/mongodb.ts`) running Mongoose models (`TeamMember`, `Project`, `Task`, `Feature`, `Fix`, `ContentItem`, `ProjectInvitation`) exposed via dedicated REST API endpoints:
      - `POST /api/auth/login`: Employee credential authentication.
-     - `GET / POST / PUT / DELETE /api/projects`: Full project database operations with child task cascade deletion.
-     - `GET / POST / PUT / DELETE /api/tasks`: Full task deliverables database operations with priorityRank indexing.
+     - `GET / POST / PUT / DELETE /api/projects`: Full project database operations with child sub-project and task cascade deletion.
+     - `GET / POST / PUT / DELETE /api/subprojects`: Full sub-project CRUD operations with child task cascade deletion.
+     - `GET / POST / PUT / DELETE /api/tasks`: Full task deliverables database operations with `priorityRank` and `subProjectId` indexing.
      - `GET / POST / PUT / DELETE /api/features`: Full upcoming features database operations (lifecycle phases, research points, document attachments, team votes).
      - `GET / POST / PUT / DELETE /api/fixes`: Full bug triage and platform updates operations (severity triage, root cause notes, changelog deployment stamps).
      - `GET / POST / PUT / DELETE /api/content`: Full Content Manager operations (organic videos, paid ads, 6-stage lifecycles, resource links).

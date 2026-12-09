@@ -79,6 +79,18 @@ export interface OngoingProject {
   pendingInvites?: string[]; // Pending Gmail invites
 }
 
+export interface SubProject {
+  id: string;
+  projectId: string; // Parent OngoingProject.id
+  name: string;
+  description: string;
+  color?: string;
+  status: ProjectStatus;
+  order?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export type TaskPriority = "P0" | "P1" | "P2" | "P3"; // P0: Urgent, P1: High, P2: Medium, P3: Low
 export type TaskStatus = "backlog" | "todo" | "in_progress" | "review" | "done";
 
@@ -91,6 +103,7 @@ export interface SubtaskItem {
 export interface ProjectTask {
   id: string;
   projectId: string; // foreign key to OngoingProject (or "personal" for My Tasks)
+  subProjectId?: string; // optional foreign key to SubProject within the parent project
   isPersonal?: boolean;
   name: string;
   description: string;

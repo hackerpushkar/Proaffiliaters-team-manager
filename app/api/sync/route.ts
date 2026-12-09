@@ -16,6 +16,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ProjectModel } from "@/models/Project";
+import { SubProjectModel } from "@/models/SubProject";
 import { TaskModel } from "@/models/Task";
 import { FeatureModel } from "@/models/Feature";
 import { FixModel } from "@/models/Fix";
@@ -30,8 +31,9 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    const [projects, tasks, features, fixes, teamMembers, invitations, contentItems, ideas] = await Promise.all([
+    const [projects, subProjects, tasks, features, fixes, teamMembers, invitations, contentItems, ideas] = await Promise.all([
       ProjectModel.find({}).sort({ order: 1, createdAt: -1 }).lean(),
+      SubProjectModel.find({}).sort({ order: 1, createdAt: 1 }).lean(),
       TaskModel.find({}).sort({ priorityRank: 1 }).lean(),
       FeatureModel.find({}).sort({ order: 1, createdAt: -1 }).lean(),
       FixModel.find({}).sort({ createdAt: -1 }).lean(),
@@ -45,6 +47,7 @@ export async function GET() {
       success: true,
       data: {
         projects,
+        subProjects,
         tasks,
         features,
         fixes,
@@ -71,7 +74,7 @@ export async function POST(req: Request) {
     await connectToDatabase();
     const body = await req.json();
 
-    const { projects, tasks, features, fixes, teamMembers, invitations, contentItems, ideas, deletedIds } = body;
+    const { projects, subProjects, tasks, features, fixes, teamMembers, invitations, contentItems, ideas, deletedIds } = body;
 
     // Purge any explicitly deleted items
     if (deletedIds) {
@@ -83,7 +86,12 @@ export async function POST(req: Request) {
       }
       if (Array.isArray(deletedIds.projects) && deletedIds.projects.length > 0) {
         await ProjectModel.deleteMany({ id: { $in: deletedIds.projects } });
+        await SubProjectModel.deleteMany({ projectId: { $in: deletedIds.projects } });
         await TaskModel.deleteMany({ projectId: { $in: deletedIds.projects } });
+      }
+      if (Array.isArray(deletedIds.subProjects) && deletedIds.subProjects.length > 0) {
+        await SubProjectModel.deleteMany({ id: { $in: deletedIds.subProjects } });
+        await TaskModel.deleteMany({ subProjectId: { $in: deletedIds.subProjects } });
       }
       if (Array.isArray(deletedIds.tasks) && deletedIds.tasks.length > 0) {
         await TaskModel.deleteMany({ id: { $in: deletedIds.tasks } });
@@ -100,6 +108,13 @@ export async function POST(req: Request) {
     if (Array.isArray(projects)) {
       for (const p of projects) {
         await ProjectModel.findOneAndUpdate({ id: p.id }, p, { upsert: true });
+      }
+    }
+
+    // Batch upsert SubProjects
+    if (Array.isArray(subProjects)) {
+      for (const sp of subProjects) {
+        await SubProjectModel.findOneAndUpdate({ id: sp.id }, sp, { upsert: true });
       }
     }
 

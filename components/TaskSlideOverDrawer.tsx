@@ -56,6 +56,7 @@ export const TaskSlideOverDrawer: React.FC<TaskSlideOverDrawerProps> = ({
   const {
     tasks,
     projects,
+    subProjects,
     teamMembers,
     updateTask,
     moveTaskStatus,
@@ -67,6 +68,7 @@ export const TaskSlideOverDrawer: React.FC<TaskSlideOverDrawerProps> = ({
 
   const task = tasks.find((t) => t.id === taskId);
   const project = task ? projects.find((p) => p.id === task.projectId) : null;
+  const subProject = task?.subProjectId ? subProjects.find((sp) => sp.id === task.subProjectId) : null;
 
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -140,6 +142,7 @@ export const TaskSlideOverDrawer: React.FC<TaskSlideOverDrawerProps> = ({
             />
             <span className="text-xs font-bold text-muted-foreground truncate">
               {project?.name || "Ongoing Project"}
+              {subProject ? ` / ${subProject.name}` : ""}
             </span>
             <span className="text-xs text-muted-foreground/60">•</span>
             <span className="font-mono font-black text-xs text-primary px-2 py-0.5 rounded-md bg-primary/10">

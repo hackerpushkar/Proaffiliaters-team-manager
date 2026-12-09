@@ -66,11 +66,14 @@ import {
   Grip,
   Pause,
   Play,
+  FolderPlus,
+  FolderOpen,
 } from "lucide-react";
 import { useTaskStore } from "@/lib/store";
-import { OngoingProject, ProjectTask, TaskPriority, TaskStatus } from "@/lib/types";
+import { OngoingProject, SubProject, ProjectTask, TaskPriority, TaskStatus } from "@/lib/types";
 import { InviteTeammateModal } from "@/components/InviteTeammateModal";
 import { TaskSlideOverDrawer } from "@/components/TaskSlideOverDrawer";
+import { SubProjectModal } from "@/components/SubProjectModal";
 
 interface OngoingProjectsViewProps {
   onOpenAddTaskModal: (projectId?: string) => void;
@@ -90,10 +93,13 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
   const {
     currentUser,
     projects,
+    subProjects,
     tasks,
     teamMembers,
     selectedProjectId,
     setSelectedProjectId,
+    selectedSubProjectId,
+    setSelectedSubProjectId,
     reorderProjects,
     reorderTaskPriority,
     reorderTaskPosition,
@@ -101,6 +107,7 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
     toggleSubtask,
     deleteTask,
     deleteProject,
+    deleteSubProject,
     updateProject,
     addTask,
     searchQuery,
@@ -111,6 +118,10 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
 
   // Invite Teammate modal state
   const [inviteModalProject, setInviteModalProject] = useState<OngoingProject | null>(null);
+
+  // Sub-Project modal state
+  const [subProjectModalOpen, setSubProjectModalOpen] = useState(false);
+  const [subProjectToEdit, setSubProjectToEdit] = useState<SubProject | null>(null);
 
   // Active task for Slide-Over Drawer ("Task Slider")
   const [activeDrawerTaskId, setActiveDrawerTaskId] = useState<string | null>(null);
@@ -195,11 +206,12 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
   };
 
   // Quick Inline Add handler inside dedicated workspace
-  const handleQuickAddTask = (projectId: string) => {
-    const taskName = (inlineTaskNames[projectId] || "").trim();
+  const handleQuickAddTask = (projectId: string, subProjectId?: string) => {
+    const scopeKey = subProjectId || projectId;
+    const taskName = (inlineTaskNames[scopeKey] || "").trim();
     if (!taskName) return;
 
-    const chosenPriority = inlinePriorities[projectId] || "P1";
+    const chosenPriority = inlinePriorities[scopeKey] || "P1";
     const defaultAssignee = teamMembers[0] || {
       name: "Team Lead",
       avatar: "/avatars/anime1.png",
@@ -208,6 +220,7 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
 
     addTask({
       projectId: projectId,
+      subProjectId: subProjectId || undefined,
       name: taskName,
       description: "Quick task added directly from workspace.",
       priority: chosenPriority,
@@ -218,13 +231,17 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
       tags: ["Sprint"],
     });
 
-    setInlineTaskNames((prev) => ({ ...prev, [projectId]: "" }));
+    setInlineTaskNames((prev) => ({ ...prev, [scopeKey]: "" }));
   };
 
-  // Filter tasks per project
-  const getFilteredTasksForProject = (projectId: string) => {
+  // Filter tasks per project (or scoped to a sub-project; null = direct project tasks only)
+  const getFilteredTasksForProject = (projectId: string, subProjectId?: string | null) => {
     return tasks
-      .filter((t) => t.projectId === projectId)
+      .filter((t) => {
+        if (t.projectId !== projectId) return false;
+        if (subProjectId) return t.subProjectId === subProjectId;
+        return !t.subProjectId;
+      })
       .filter((t) => {
         if (searchQuery) {
           const q = searchQuery.toLowerCase();
@@ -253,6 +270,16 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
     if (!selectedProjectId) return null;
     return projects.find((p) => p.id === selectedProjectId) || null;
   }, [projects, selectedProjectId]);
+
+  const focusedSubProject = useMemo(() => {
+    if (!focusedProject || !selectedSubProjectId) return null;
+    return subProjects.find((sp) => sp.id === selectedSubProjectId && sp.projectId === focusedProject.id) || null;
+  }, [focusedProject, subProjects, selectedSubProjectId]);
+
+  const projectSubProjects = useMemo(() => {
+    if (!focusedProject) return [];
+    return subProjects.filter((sp) => sp.projectId === focusedProject.id);
+  }, [focusedProject, subProjects]);
 
   // Categories list for Overview filtering
   const allCategories = useMemo(() => {
@@ -307,10 +334,24 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
   // VIEW TIER 2: DEDICATED FULL-PAGE PROJECT WORKSPACE (WHEN PROJECT SELECTED)
   // =========================================================================
   if (focusedProject) {
-    const projectTasks = getFilteredTasksForProject(focusedProject.id);
+    const activeScopeId = focusedSubProject ? focusedSubProject.id : focusedProject.id;
+    const activeScopeName = focusedSubProject ? focusedSubProject.name : focusedProject.name;
+    const projectTasks = getFilteredTasksForProject(
+      focusedProject.id,
+      focusedSubProject ? focusedSubProject.id : null
+    );
     const totalProjTasks = tasks.filter((t) => t.projectId === focusedProject.id).length;
     const completedProjTasks = tasks.filter((t) => t.projectId === focusedProject.id && t.status === "done").length;
     const projProgress = totalProjTasks > 0 ? Math.round((completedProjTasks / totalProjTasks) * 100) : 0;
+
+    const totalSubTasks = focusedSubProject
+      ? tasks.filter((t) => t.projectId === focusedProject.id && t.subProjectId === focusedSubProject.id).length
+      : 0;
+    const completedSubTasks = focusedSubProject
+      ? tasks.filter((t) => t.projectId === focusedProject.id && t.subProjectId === focusedSubProject.id && t.status === "done").length
+      : 0;
+    const subProgress = totalSubTasks > 0 ? Math.round((completedSubTasks / totalSubTasks) * 100) : 0;
+
     const isClosed = focusedProject.status === "completed";
 
     // Teammates lookup
@@ -321,8 +362,8 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
     return (
       <div className="flex flex-col gap-6 animate-fadeIn pb-16">
         {/* Navigation Breadcrumb Bar */}
-        <div className="flex items-center justify-between pb-3 border-b border-border">
-          <div className="text-[11px] text-[#8a93a4] flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
+          <div className="text-[11px] text-[#8a93a4] flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => setSelectedProjectId(null)}
               className="hover:text-primary transition-colors cursor-pointer font-medium"
@@ -330,62 +371,112 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
               Ongoing Projects
             </button>
             <span className="text-[#bdc2cc]">/</span>
-            <span className="text-foreground font-semibold">{focusedProject.category}</span>
+            {focusedSubProject ? (
+              <>
+                <button
+                  onClick={() => setSelectedSubProjectId(null)}
+                  className="hover:text-primary transition-colors cursor-pointer font-medium"
+                >
+                  {focusedProject.name}
+                </button>
+                <span className="text-[#bdc2cc]">/</span>
+                <span className="text-foreground font-semibold">{focusedSubProject.name}</span>
+              </>
+            ) : (
+              <span className="text-foreground font-semibold">{focusedProject.category}</span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Hold / Resume Project */}
-            {focusedProject.status === "paused" ? (
-              <button
-                onClick={() => updateProject(focusedProject.id, { status: "active" })}
-                className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
-                title="Resume project sprint"
-              >
-                <Play size={13} className="fill-current" />
-                <span>Resume Project</span>
-              </button>
-            ) : !isClosed ? (
-              <button
-                onClick={() => updateProject(focusedProject.id, { status: "paused" })}
-                className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
-                title="Put this project on hold"
-              >
-                <Pause size={13} className="fill-current" />
-                <span>Put On Hold</span>
-              </button>
-            ) : null}
-
-            {/* Close / Reopen Project */}
-            {isClosed ? (
-              <button
-                onClick={() => updateProject(focusedProject.id, { status: "active" })}
-                className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                <ArchiveRestore size={13} />
-                <span>Reopen Project</span>
-              </button>
+          <div className="flex items-center flex-wrap gap-2">
+            {focusedSubProject ? (
+              <>
+                <button
+                  onClick={() => setSelectedSubProjectId(null)}
+                  className="h-[38px] px-3.5 rounded-[10px] border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Back to Project</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setSubProjectToEdit(focusedSubProject);
+                    setSubProjectModalOpen(true);
+                  }}
+                  className="h-[38px] px-3.5 rounded-[10px] border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Edit size={13} className="text-muted-foreground" />
+                  <span>Edit Sub-Project</span>
+                </button>
+              </>
             ) : (
-              <button
-                onClick={() => {
-                  if (confirm(`Archive project "${focusedProject.name}"?`)) {
-                    updateProject(focusedProject.id, { status: "completed" });
-                  }
-                }}
-                className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                <Archive size={13} />
-                <span>Close Project</span>
-              </button>
-            )}
+              <>
+                {/* Hold / Resume Project */}
+                {focusedProject.status === "paused" ? (
+                  <button
+                    onClick={() => updateProject(focusedProject.id, { status: "active" })}
+                    className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Resume project sprint"
+                  >
+                    <Play size={13} className="fill-current" />
+                    <span>Resume Project</span>
+                  </button>
+                ) : !isClosed ? (
+                  <button
+                    onClick={() => updateProject(focusedProject.id, { status: "paused" })}
+                    className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Put this project on hold"
+                  >
+                    <Pause size={13} className="fill-current" />
+                    <span>Put On Hold</span>
+                  </button>
+                ) : null}
 
-            {/* Share / Teammates */}
-            <button
-              onClick={() => setInviteModalProject(focusedProject)}
-              className="h-[38px] px-3.5 rounded-[10px] border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <UserPlus size={14} className="text-muted-foreground" />
-              <span>Share</span>
-            </button>
+                {/* Close / Reopen Project */}
+                {isClosed ? (
+                  <button
+                    onClick={() => updateProject(focusedProject.id, { status: "active" })}
+                    className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArchiveRestore size={13} />
+                    <span>Reopen Project</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      if (confirm(`Archive project "${focusedProject.name}"?`)) {
+                        updateProject(focusedProject.id, { status: "completed" });
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-[10px] text-xs font-bold bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Archive size={13} />
+                    <span>Close Project</span>
+                  </button>
+                )}
+
+                {/* Share / Teammates */}
+                <button
+                  onClick={() => setInviteModalProject(focusedProject)}
+                  className="h-[38px] px-3.5 rounded-[10px] border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <UserPlus size={14} className="text-muted-foreground" />
+                  <span>Share</span>
+                </button>
+
+                {/* Add Sub-Project (Right of Share) */}
+                <button
+                  onClick={() => {
+                    setSubProjectToEdit(null);
+                    setSubProjectModalOpen(true);
+                  }}
+                  className="h-[38px] px-3.5 rounded-[10px] border border-primary/30 bg-primary/8 hover:bg-primary/15 text-[11px] font-bold text-primary flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Organize project with a Sub-Project"
+                >
+                  <FolderPlus size={14} />
+                  <span>Sub-Project</span>
+                </button>
+              </>
+            )}
 
             {/* Full Task Modal Button */}
             <button
@@ -398,76 +489,258 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
           </div>
         </div>
 
-        {/* Focused Project Heading */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="font-heading font-extrabold text-[24px] tracking-[-0.6px] text-foreground leading-tight">
-                {focusedProject.name}
-              </h1>
-              <span className={`pill ${focusedProject.status === "paused" ? "pill-amber" : "pill-green"}`}>
-                {focusedProject.status === "paused" ? "ON HOLD" : "ACTIVE"}
-              </span>
-            </div>
-            <p className="text-[12px] text-muted-foreground mt-1 max-w-4xl">
-              {focusedProject.description}
-            </p>
-          </div>
-        </div>
+        {/* Focused Project or Sub-Project Heading */}
+        {focusedSubProject ? (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
+              <div>
+                <div className="flex items-center gap-3">
+                  <div
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
+                    style={{ backgroundColor: focusedSubProject.color || "#5268f6" }}
+                  >
+                    <FolderOpen size={16} />
+                  </div>
+                  <h1 className="font-heading font-extrabold text-[24px] tracking-[-0.6px] text-foreground leading-tight">
+                    {focusedSubProject.name}
+                  </h1>
+                  <span
+                    className={`pill ${
+                      focusedSubProject.status === "paused"
+                        ? "pill-amber"
+                        : focusedSubProject.status === "completed"
+                        ? "pill-purple"
+                        : "pill-green"
+                    }`}
+                  >
+                    {focusedSubProject.status === "paused"
+                      ? "ON HOLD"
+                      : focusedSubProject.status === "completed"
+                      ? "COMPLETED"
+                      : "ACTIVE"}
+                  </span>
+                </div>
+                {focusedSubProject.description && (
+                  <p className="text-[12px] text-muted-foreground mt-1.5 max-w-4xl">
+                    {focusedSubProject.description}
+                  </p>
+                )}
+              </div>
 
-        {/* 4-Column Workspace Overview Panel (Figma Design) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 p-[17px_20px] rounded-[14px] bg-card border border-border gap-4 shadow-2xs">
-          <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
-            <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">PROJECT LEAD</span>
-            <div className="flex items-center gap-2">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/founder.jpg" alt={focusedProject.lead} className="w-[26px] h-[26px] rounded-full object-cover border border-border" />
-              <b className="font-heading font-bold text-[12px] text-foreground">{focusedProject.lead}</b>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
-            <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">DUE DATE</span>
-            <b className="font-heading font-bold text-[12px] text-foreground flex items-center gap-1.5 mt-0.5">
-              <Calendar size={14} className="text-muted-foreground" />
-              <span>Nov 18, 2026</span>
-            </b>
-          </div>
-
-          <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
-            <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">PROGRESS</span>
-            <div className="flex flex-col gap-1.5">
-              <b className="font-heading font-bold text-[12px] text-foreground">{projProgress}%</b>
-              <div className="h-[5px] rounded-full bg-[#edf0f6] dark:bg-muted overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{ width: `${projProgress}%`, backgroundColor: focusedProject.color || "#5268ff" }}
-                />
+              <div className="flex items-center gap-4 px-4 py-2.5 rounded-xl bg-card border border-border">
+                <div className="text-xs">
+                  <span className="text-muted-foreground">Tasks: </span>
+                  <b className="text-foreground">
+                    {completedSubTasks}/{totalSubTasks}
+                  </b>
+                </div>
+                <div className="h-4 border-l border-border" />
+                <div className="flex items-center gap-2 min-w-[120px]">
+                  <span className="text-xs font-bold text-foreground">{subProgress}%</span>
+                  <div className="flex-1 h-[6px] rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${subProgress}%`,
+                        backgroundColor: focusedSubProject.color || "#5268f6",
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">TEAM</span>
-            <div className="flex items-center -space-x-1.5">
-              {joinedMembers.length === 0 ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src="/founder.jpg" className="w-[26px] h-[26px] rounded-full object-cover border-2 border-card" alt="Lead" />
-              ) : (
-                joinedMembers.map((m) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={m?.id} src={m?.avatar || "/founder.jpg"} className="w-[26px] h-[26px] rounded-full object-cover border-2 border-card" alt={m?.name} />
-                ))
-              )}
-              <button
-                onClick={() => setInviteModalProject(focusedProject)}
-                className="text-[10px] font-bold text-primary ml-3 hover:underline cursor-pointer"
-              >
-                + Invite
-              </button>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-1">
+              <div>
+                <div className="flex items-center gap-3">
+                  <h1 className="font-heading font-extrabold text-[24px] tracking-[-0.6px] text-foreground leading-tight">
+                    {focusedProject.name}
+                  </h1>
+                  <span className={`pill ${focusedProject.status === "paused" ? "pill-amber" : "pill-green"}`}>
+                    {focusedProject.status === "paused" ? "ON HOLD" : "ACTIVE"}
+                  </span>
+                </div>
+                <p className="text-[12px] text-muted-foreground mt-1 max-w-4xl">
+                  {focusedProject.description}
+                </p>
+              </div>
             </div>
-          </div>
-        </div>
+
+            {/* 4-Column Workspace Overview Panel (Figma Design) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 p-[17px_20px] rounded-[14px] bg-card border border-border gap-4 shadow-2xs">
+              <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
+                <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">PROJECT LEAD</span>
+                <div className="flex items-center gap-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/founder.jpg" alt={focusedProject.lead} className="w-[26px] h-[26px] rounded-full object-cover border border-border" />
+                  <b className="font-heading font-bold text-[12px] text-foreground">{focusedProject.lead}</b>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
+                <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">DUE DATE</span>
+                <b className="font-heading font-bold text-[12px] text-foreground flex items-center gap-1.5 mt-0.5">
+                  <Calendar size={14} className="text-muted-foreground" />
+                  <span>Nov 18, 2026</span>
+                </b>
+              </div>
+
+              <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
+                <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">PROGRESS</span>
+                <div className="flex flex-col gap-1.5">
+                  <b className="font-heading font-bold text-[12px] text-foreground">{projProgress}%</b>
+                  <div className="h-[5px] rounded-full bg-[#edf0f6] dark:bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{ width: `${projProgress}%`, backgroundColor: focusedProject.color || "#5268ff" }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">TEAM</span>
+                <div className="flex items-center -space-x-1.5">
+                  {joinedMembers.length === 0 ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src="/founder.jpg" className="w-[26px] h-[26px] rounded-full object-cover border-2 border-card" alt="Lead" />
+                  ) : (
+                    joinedMembers.map((m) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={m?.id} src={m?.avatar || "/founder.jpg"} className="w-[26px] h-[26px] rounded-full object-cover border-2 border-card" alt={m?.name} />
+                    ))
+                  )}
+                  <button
+                    onClick={() => setInviteModalProject(focusedProject)}
+                    className="text-[10px] font-bold text-primary ml-3 hover:underline cursor-pointer"
+                  >
+                    + Invite
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Sub-Projects Section (shown when project has sub-projects) */}
+            {projectSubProjects.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <FolderOpen size={15} className="text-primary" />
+                    <h2 className="font-heading font-bold text-[14px] text-foreground">
+                      Sub-Projects
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary font-mono">
+                      {projectSubProjects.length}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setSubProjectToEdit(null);
+                      setSubProjectModalOpen(true);
+                    }}
+                    className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Add Sub-Project</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {projectSubProjects.map((sp) => {
+                    const spTasks = tasks.filter(
+                      (t) => t.projectId === focusedProject.id && t.subProjectId === sp.id
+                    );
+                    const spDone = spTasks.filter((t) => t.status === "done").length;
+                    const spProgress = spTasks.length > 0 ? Math.round((spDone / spTasks.length) * 100) : 0;
+
+                    return (
+                      <div
+                        key={sp.id}
+                        onClick={() => setSelectedSubProjectId(sp.id)}
+                        className="group relative flex flex-col justify-between gap-3 p-4 rounded-2xl bg-card border border-border hover:border-primary/40 hover:shadow-md transition-all cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-2xs"
+                              style={{ backgroundColor: sp.color || "#5268f6" }}
+                            >
+                              <FolderOpen size={15} />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-heading font-bold text-[13px] text-foreground truncate group-hover:text-primary transition-colors">
+                                {sp.name}
+                              </h3>
+                              <span className="text-[10px] text-muted-foreground font-medium">
+                                {spTasks.length} {spTasks.length === 1 ? "task" : "tasks"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div
+                            className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              onClick={() => {
+                                setSubProjectToEdit(sp);
+                                setSubProjectModalOpen(true);
+                              }}
+                              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                              title="Edit Sub-Project"
+                            >
+                              <Edit size={13} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Delete sub-project "${sp.name}" and all its tasks?`)) {
+                                  deleteSubProject(sp.id);
+                                }
+                              }}
+                              className="p-1 rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title="Delete Sub-Project"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {sp.description && (
+                          <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
+                            {sp.description}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <div className="flex-1 flex items-center gap-2">
+                            <div className="flex-1 h-[5px] rounded-full bg-muted overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                  width: `${spProgress}%`,
+                                  backgroundColor: sp.color || "#5268f6",
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-bold text-muted-foreground font-mono">
+                              {spProgress}%
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-bold text-primary flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
+                            <span>Open</span>
+                            <ChevronRight size={13} />
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {/* View Switcher & Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-card border border-border shadow-xs">
@@ -543,25 +816,25 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
               <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-border shadow-xs">
                 <input
                   type="text"
-                  value={inlineTaskNames[focusedProject.id] || ""}
+                  value={inlineTaskNames[activeScopeId] || ""}
                   onChange={(e) =>
                     setInlineTaskNames((prev) => ({
                       ...prev,
-                      [focusedProject.id]: e.target.value,
+                      [activeScopeId]: e.target.value,
                     }))
                   }
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") handleQuickAddTask(focusedProject.id);
+                    if (e.key === "Enter") handleQuickAddTask(focusedProject.id, focusedSubProject?.id);
                   }}
-                  placeholder={`+ Add task to ${focusedProject.name}... Press Enter`}
+                  placeholder={`+ Add task to ${activeScopeName}... Press Enter`}
                   className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-muted/60 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                 />
                 <select
-                  value={inlinePriorities[focusedProject.id] || "P1"}
+                  value={inlinePriorities[activeScopeId] || "P1"}
                   onChange={(e) =>
                     setInlinePriorities((prev) => ({
                       ...prev,
-                      [focusedProject.id]: e.target.value as TaskPriority,
+                      [activeScopeId]: e.target.value as TaskPriority,
                     }))
                   }
                   className="px-2 py-1.5 text-xs rounded-lg bg-muted/60 border border-border text-foreground font-bold"
@@ -572,8 +845,8 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
                   <option value="P3">P3 • Low</option>
                 </select>
                 <button
-                  onClick={() => handleQuickAddTask(focusedProject.id)}
-                  disabled={!(inlineTaskNames[focusedProject.id] || "").trim()}
+                  onClick={() => handleQuickAddTask(focusedProject.id, focusedSubProject?.id)}
+                  disabled={!(inlineTaskNames[activeScopeId] || "").trim()}
                   className="px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
                 >
                   Add
@@ -584,7 +857,9 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
             {/* Task Rows or Empty State */}
             {projectTasks.length === 0 ? (
               <div className="p-8 text-center rounded-2xl bg-muted/20 border border-dashed border-border">
-                <p className="text-sm font-bold text-foreground">No tasks in this project yet.</p>
+                <p className="text-sm font-bold text-foreground">
+                  {focusedSubProject ? "No tasks in this sub-project yet." : "No direct tasks in this project yet."}
+                </p>
                 <p className="text-xs text-muted-foreground mt-1">
                   Use the quick input above or click &quot;Add Task&quot; to begin building your roadmap.
                 </p>
@@ -989,6 +1264,18 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
             </table>
           </div>
         )}
+
+        {/* Sub-Project Create / Edit Drawer */}
+        <SubProjectModal
+          isOpen={subProjectModalOpen}
+          onClose={() => {
+            setSubProjectModalOpen(false);
+            setSubProjectToEdit(null);
+          }}
+          projectId={focusedProject.id}
+          projectName={focusedProject.name}
+          subProjectToEdit={subProjectToEdit}
+        />
 
         {/* Invite Teammate Modal */}
         <InviteTeammateModal
