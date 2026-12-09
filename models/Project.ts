@@ -22,6 +22,7 @@ export interface IProjectDocument extends Document {
   color: string;
   iconName?: string;
   status: string;
+  dueDate?: string;
   order?: number;
   createdAt: string;
   teamMemberEmails: string[];
@@ -38,6 +39,7 @@ const ProjectSchema = new Schema<IProjectDocument>(
     color: { type: String, default: "#3b5bfa" },
     iconName: { type: String, default: "Folder" },
     order: { type: Number, default: 0, index: true },
+    dueDate: { type: String, default: "" },
     status: {
       type: String,
       enum: ["active", "planning", "paused", "completed"],

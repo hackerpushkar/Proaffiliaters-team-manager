@@ -25,7 +25,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, FolderKanban, Check, Palette, Sparkles, User, Tag, Mail, ShieldAlert } from "lucide-react";
+import { X, FolderKanban, Check, Palette, Sparkles, User, Tag, Mail, ShieldAlert, Calendar } from "lucide-react";
 import { useTaskStore } from "@/lib/store";
 import { OngoingProject, ProjectStatus } from "@/lib/types";
 
@@ -66,6 +66,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [lead, setLead] = useState(teamMembers[0]?.name || "Pushkar (Founder)");
   const [color, setColor] = useState("#3b5bfa");
   const [status, setStatus] = useState<ProjectStatus>("active");
+  const [dueDate, setDueDate] = useState("");
   const [inviteGmail, setInviteGmail] = useState("");
 
   useEffect(() => {
@@ -76,6 +77,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setLead(projectToEdit.lead);
       setColor(projectToEdit.color);
       setStatus(projectToEdit.status);
+      setDueDate(projectToEdit.dueDate || "");
       setInviteGmail("");
     } else {
       setName("");
@@ -84,6 +86,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
       setLead(currentUser?.name || teamMembers[0]?.name || "Pushkar (Founder)");
       setColor("#3b5bfa");
       setStatus("active");
+      setDueDate("");
       setInviteGmail("");
     }
   }, [projectToEdit, isOpen, teamMembers, currentUser]);
@@ -115,6 +118,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
         lead,
         color,
         status,
+        dueDate: dueDate || "",
       });
 
       if (inviteGmail.trim()) {
@@ -128,6 +132,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
         lead,
         color,
         status,
+        dueDate: dueDate || "",
       });
 
       if (inviteGmail.trim()) {
@@ -264,6 +269,53 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Target Due Date (Optional) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <Calendar size={13} className="text-primary" />
+                <span>Target Due Date (Optional)</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                {[
+                  { label: "+1w", days: 7 },
+                  { label: "+2w", days: 14 },
+                  { label: "+1m", days: 30 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setDueDate(
+                        new Date(Date.now() + preset.days * 86400000)
+                          .toISOString()
+                          .split("T")[0]
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-muted hover:bg-primary/10 hover:text-primary text-muted-foreground border border-border transition-colors cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                {dueDate && (
+                  <button
+                    type="button"
+                    onClick={() => setDueDate("")}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-muted/50 hover:bg-muted/70 focus:bg-card border border-border text-foreground font-medium focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all shadow-xs"
+            />
           </div>
 
           {/* Project Lifecycle Status Pills */}

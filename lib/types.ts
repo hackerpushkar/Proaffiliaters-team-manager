@@ -73,6 +73,7 @@ export interface OngoingProject {
   color: string; // Hex or gradient accent
   iconName?: string;
   status: ProjectStatus;
+  dueDate?: string; // Optional target completion date (YYYY-MM-DD)
   order?: number; // Custom drag-and-drop position order
   createdAt: string;
   teamMemberEmails?: string[]; // Teammates joined to this project

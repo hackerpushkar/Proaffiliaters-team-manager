@@ -60,6 +60,7 @@ export async function POST(req: Request) {
       color: body.color || "#3b5bfa",
       iconName: body.iconName || "Folder",
       status: body.status || "active",
+      dueDate: body.dueDate || "",
       teamMemberEmails: body.teamMemberEmails || [],
       pendingInvites: body.pendingInvites || [],
       createdAt: body.createdAt || new Date().toISOString().split("T")[0],

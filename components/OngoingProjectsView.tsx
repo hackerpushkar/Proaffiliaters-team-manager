@@ -581,10 +581,23 @@ export const OngoingProjectsView: React.FC<OngoingProjectsViewProps> = ({
 
               <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
                 <span className="text-[9px] font-extrabold tracking-[0.8px] text-[#929bab] uppercase">DUE DATE</span>
-                <b className="font-heading font-bold text-[12px] text-foreground flex items-center gap-1.5 mt-0.5">
-                  <Calendar size={14} className="text-muted-foreground" />
-                  <span>Nov 18, 2026</span>
-                </b>
+                <button
+                  type="button"
+                  onClick={() => onOpenEditProjectModal(focusedProject)}
+                  className="font-heading font-bold text-[12px] text-foreground hover:text-primary flex items-center gap-1.5 mt-0.5 transition-colors cursor-pointer text-left w-fit"
+                  title="Edit project due date"
+                >
+                  <Calendar size={14} className="text-muted-foreground shrink-0" />
+                  <span>
+                    {focusedProject.dueDate
+                      ? new Date(focusedProject.dueDate + "T00:00:00").toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })
+                      : "No due date"}
+                  </span>
+                </button>
               </div>
 
               <div className="flex flex-col gap-2 md:border-r border-border md:pr-4">
